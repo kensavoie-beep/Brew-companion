@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<title>Brew Companion</title>
+
+<!-- PWA / iOS -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Brew">
+<meta name="theme-color" content="#1a1410">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="Coffee ratio calculator & brewing journal">
+<link rel="manifest" href="manifest.json">
+
+<link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body, #root { height: 100%; }
+  body {
+    background: #1a1410;
+    color: #e8ddd0;
+    font-family: 'Libre Baskerville', Georgia, serif;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: #2a2018; }
+  ::-webkit-scrollbar-thumb { background: #6b5240; border-radius: 3px; }
+  input, select, textarea { font-family: 'DM Sans', sans-serif; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes slideIn { from { opacity: 0; transform: translateX(-20px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+  @keyframes steam { 0% { opacity: 0; transform: translateY(0) scaleX(1); } 50% { opacity: .6; transform: translateY(-12px) scaleX(1.2); } 100% { opacity: 0; transform: translateY(-24px) scaleX(.8); } }
+  .steam-line { animation: steam 2s ease-in-out infinite; }
+  .steam-line:nth-child(2) { animation-delay: .4s; }
+  .steam-line:nth-child(3) { animation-delay: .8s; }
+  .card-enter { animation: fadeIn .4s ease-out forwards; }
+  .method-btn { transition: all .2s ease; }
+  .method-btn:active { transform: scale(.96); }
+  .tab-btn { transition: all .2s ease; }
+  input[type="range"] { width: 100%; accent-color: #8b6914; height: 4px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+const BREW_METHODS = [
+  { name: "Pour Over (V60)", ratio: 16, water: 250, icon: "☕", category: "Traditional", time: "3-4 min", grind: "Medium-Fine", temp: "200-205°F", notes: "Circular pour, bloom 30s" },
+  { name: "Chemex", ratio: 15, water: 350, icon: "🫗", category: "Traditional", time: "4-5 min", grind: "Medium-Coarse", temp: "200-205°F", notes: "Thick filter, clean cup" },
+  { name: "French Press", ratio: 15, water: 350, icon: "🍵", category: "Traditional", time: "4 min", grind: "Coarse", temp: "200°F", notes: "Steep 4 min, plunge slowly" },
+  { name: "AeroPress", ratio: 15, water: 200, icon: "💨", category: "Traditional", time: "1-2 min", grind: "Fine-Medium", temp: "185-205°F", notes: "Inverted or standard method" },
+  { name: "Moka Pot", ratio: 7, water: 150, icon: "🔥", category: "Traditional", time: "4-5 min", grind: "Fine", temp: "Stovetop", notes: "Low heat, remove at hiss" },
+  { name: "Espresso", ratio: 2, water: 36, icon: "⚡", category: "Traditional", time: "25-30s", grind: "Very Fine", temp: "200°F / 9 bar", notes: "18g in, 36g out standard" },
+  { name: "Cold Brew", ratio: 8, water: 700, icon: "❄️", category: "Traditional", time: "12-24 hrs", grind: "Extra Coarse", temp: "Room/Cold", notes: "Concentrate, dilute 1:1" },
+  { name: "Drip / Auto", ratio: 17, water: 600, icon: "🤖", category: "Traditional", time: "5-8 min", grind: "Medium", temp: "195-205°F", notes: "SCA gold cup standard" },
+  { name: "Turkish / Ibrik", ratio: 10, water: 65, icon: "🏺", category: "Traditional", time: "3-4 min", grind: "Powder Fine", temp: "Stovetop", notes: "No filter, foam 3x" },
+  { name: "Siphon / Vacuum", ratio: 15, water: 300, icon: "🔬", category: "Specialty", time: "3-5 min", grind: "Medium", temp: "200°F", notes: "Theatrical, clean cup" },
+  { name: "Vietnamese Phin", ratio: 8, water: 100, icon: "🇻🇳", category: "Specialty", time: "5-7 min", grind: "Medium-Coarse", temp: "205°F", notes: "Condensed milk, slow drip" },
+  { name: "Nel Drip (Flannel)", ratio: 14, water: 250, icon: "🧶", category: "Specialty", time: "3-5 min", grind: "Medium-Coarse", temp: "195-200°F", notes: "Cloth filter, rich body" },
+  { name: "Clever Dripper", ratio: 15, water: 300, icon: "🧠", category: "Specialty", time: "3-4 min", grind: "Medium", temp: "200-205°F", notes: "Immersion + drip hybrid" },
+  { name: "Kalita Wave", ratio: 16, water: 260, icon: "🌊", category: "Specialty", time: "3-4 min", grind: "Medium", temp: "200-205°F", notes: "Flat bed, even extraction" },
+  { name: "Percolator", ratio: 16, water: 500, icon: "♨️", category: "Specialty", time: "7-10 min", grind: "Coarse", temp: "Stovetop", notes: "Watch for over-extraction" },
+  { name: "Jebena (Ethiopian)", ratio: 10, water: 150, icon: "🇪🇹", category: "Cultural", time: "5-10 min", grind: "Powder Fine", temp: "Boil", notes: "3 rounds, ceremony style" },
+  { name: "Café de Olla", ratio: 12, water: 250, icon: "🇲🇽", category: "Cultural", time: "5-8 min", grind: "Coarse", temp: "Boil", notes: "Cinnamon, piloncillo, clay pot" },
+  { name: "Swedish Egg Coffee", ratio: 14, water: 350, icon: "🥚", category: "Cultural", time: "10 min", grind: "Coarse", temp: "Boil", notes: "Egg clarifies, smooth cup" },
+  { name: "Cowboy Coffee", ratio: 14, water: 350, icon: "🤠", category: "Cultural", time: "4-5 min", grind: "Coarse", temp: "Boil", notes: "Boil, settle with cold water" },
+  { name: "Instant Coffee", ratio: 7, water: 200, icon: "⏱️", category: "Quick", time: "30s", grind: "Pre-ground", temp: "175-185°F", notes: "Lower temp = less bitter" },
+  { name: "Nanopresso", ratio: 8, water: 80, icon: "🏕️", category: "Portable", time: "1-2 min", grind: "Fine", temp: "200°F", notes: "Portable espresso, pump" },
+  { name: "AeroPress Go", ratio: 15, water: 200, icon: "✈️", category: "Portable", time: "1-2 min", grind: "Fine-Medium", temp: "185-205°F", notes: "Travel-friendly AeroPress" },
+];
+
+const GRIND_SIZES = ["Powder Fine", "Extra Fine", "Very Fine", "Fine", "Fine-Medium", "Medium-Fine", "Medium", "Medium-Coarse", "Coarse", "Extra Coarse"];
+const REGIONS = ["Ethiopia", "Colombia", "Brazil", "Guatemala", "Kenya", "Costa Rica", "Honduras", "Peru", "Indonesia (Sumatra)", "Indonesia (Java)", "Vietnam", "Mexico", "Jamaica", "Hawaii (Kona)", "Yemen", "Rwanda", "Tanzania", "Panama (Geisha)", "India", "Nicaragua", "El Salvador", "Burundi", "DR Congo", "Papua New Guinea", "Other"];
+const TASTING_NOTES = ["Fruity", "Berry", "Citrus", "Chocolate", "Nutty", "Caramel", "Floral", "Honey", "Spicy", "Earthy", "Smoky", "Winey", "Bright", "Sweet", "Bitter", "Herbal", "Vanilla", "Toffee", "Tropical", "Stone Fruit", "Molasses", "Cedar", "Tobacco", "Leather", "Clean"];
+const ROAST_LEVELS = ["Light", "Medium-Light", "Medium", "Medium-Dark", "Dark"];
+
+const STORAGE_KEY = "coffee-journal-entries";
+
+function App() {
+  const [tab, setTab] = useState("calculator");
+  const [method, setMethod] = useState(BREW_METHODS[0]);
+  const [cups, setCups] = useState(1);
+  const [customRatio, setCustomRatio] = useState(null);
+  const [unit, setUnit] = useState("g");
+  const [entries, setEntries] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [filterMethod, setFilterMethod] = useState("All");
+  const [filterRegion, setFilterRegion] = useState("All");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [form, setForm] = useState(getEmptyForm());
+  const [selectedCategory, setSelectedCategory] = useState("All");
+  const [expandedEntry, setExpandedEntry] = useState(null);
+  const [sortBy, setSortBy] = useState("date-desc");
+  const [strength, setStrength] = useState("standard");
+
+  function getEmptyForm() {
+    return { coffeeName: "", roaster: "", region: "Ethiopia", roastLevel: "Medium", grindSize: "Medium", method: "Pour Over (V60)", tastingNotes: [], rating: 3, brewCount: 1, methodsUsed: ["Pour Over (V60)"], dose: "", waterAmount: "", notes: "", date: new Date().toISOString().split("T")[0] };
+  }
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) setEntries(JSON.parse(saved));
+    } catch (e) { console.log("No saved entries"); }
+    setLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(entries)); } catch (e) { console.error("Save failed", e); }
+  }, [entries, loaded]);
+
+  const strengthOffset = strength === "light" ? 2 : strength === "strong" ? -2 : 0;
+  const baseRatio = customRatio || method.ratio;
+  const ratio = Math.max(1, baseRatio + strengthOffset);
+  const waterMl = method.water * cups;
+  const coffeeG = +(waterMl / ratio).toFixed(1);
+  const waterDisplay = unit === "oz" ? +(waterMl * 0.033814).toFixed(1) : waterMl;
+  const coffeeDisplay = unit === "oz" ? +(coffeeG * 0.035274).toFixed(2) : coffeeG;
+
+  function saveEntry() {
+    const id = editingId || Date.now().toString();
+    const entry = { ...form, id, updatedAt: new Date().toISOString() };
+    if (editingId) {
+      setEntries(prev => prev.map(e => e.id === editingId ? entry : e));
+    } else {
+      setEntries(prev => [entry, ...prev]);
+    }
+    setForm(getEmptyForm());
+    setShowForm(false);
+    setEditingId(null);
+  }
+
+  function editEntry(entry) {
+    setForm(entry);
+    setEditingId(entry.id);
+    setShowForm(true);
+    setTab("journal");
+  }
+
+  function deleteEntry(id) {
+    setEntries(prev => prev.filter(e => e.id !== id));
+    if (expandedEntry === id) setExpandedEntry(null);
+  }
+
+  const filteredEntries = entries
+    .filter(e => filterMethod === "All" || e.method === filterMethod)
+    .filter(e => filterRegion === "All" || e.region === filterRegion)
+    .filter(e => !searchTerm || e.coffeeName?.toLowerCase().includes(searchTerm.toLowerCase()) || e.roaster?.toLowerCase().includes(searchTerm.toLowerCase()) || e.notes?.toLowerCase().includes(searchTerm.toLowerCase()))
+    .sort((a, b) => {
+      if (sortBy === "date-desc") return new Date(b.date) - new Date(a.date);
+      if (sortBy === "date-asc") return new Date(a.date) - new Date(b.date);
+      if (sortBy === "rating") return (b.rating || 0) - (a.rating || 0);
+      if (sortBy === "name") return (a.coffeeName || "").localeCompare(b.coffeeName || "");
+      return 0;
+    });
+
+  const categories = ["All", ...new Set(BREW_METHODS.map(m => m.category))];
+  const displayMethods = selectedCategory === "All" ? BREW_METHODS : BREW_METHODS.filter(m => m.category === selectedCategory);
+
+  const stats = {
+    total: entries.length,
+    methods: new Set(entries.map(e => e.method)).size,
+    regions: new Set(entries.map(e => e.region)).size,
+    avgRating: entries.length ? (entries.reduce((a, e) => a + (e.rating || 0), 0) / entries.length).toFixed(1) : "—",
+    topMethod: entries.length ? Object.entries(entries.reduce((acc, e) => { acc[e.method] = (acc[e.method] || 0) + 1; return acc; }, {})).sort((a, b) => b[1] - a[1])[0]?.[0] || "—" : "—",
+  };
+
+  return (
+    <div style={{ minHeight: "100vh", background: "#1a1410", color: "#e8ddd0", fontFamily: "'Libre Baskerville', 'Georgia', serif" }}>
+
+
+
+      {/* Header */}
+      <div style={{ background: "linear-gradient(135deg, #2a1f14 0%, #1a1410 50%, #261a10 100%)", borderBottom: "1px solid #3d2e1f", padding: "20px 24px 16px", position: "relative", overflow: "hidden" }}>
+        <div style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, background: "radial-gradient(ellipse at 30% 0%, rgba(180,130,70,.08) 0%, transparent 60%)" }} />
+        <div style={{ position: "relative", maxWidth: 800, margin: "0 auto" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+            <div style={{ fontSize: 28, position: "relative" }}>
+              ☕
+              <div style={{ position: "absolute", top: -8, left: 6, display: "flex", gap: 3 }}>
+                {[0,1,2].map(i => <div key={i} className="steam-line" style={{ width: 2, height: 10, background: "rgba(200,170,130,.4)", borderRadius: 2 }} />)}
+              </div>
+            </div>
+            <div>
+              <h1 style={{ fontSize: 22, fontWeight: 700, color: "#d4b896", letterSpacing: ".5px", lineHeight: 1.2 }}>Brew Companion</h1>
+              <p style={{ fontSize: 11, color: "#8a7560", fontFamily: "'DM Sans', sans-serif", fontWeight: 300, letterSpacing: "2px", textTransform: "uppercase" }}>Calculator & Journal</p>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 4, background: "#15100c", borderRadius: 10, padding: 3 }}>
+            {[
+              { id: "calculator", label: "Calculator", icon: "⚖️" },
+              { id: "journal", label: "Journal", icon: "📓" },
+              { id: "stats", label: "Stats", icon: "📊" },
+            ].map(t => (
+              <button key={t.id} className="tab-btn" onClick={() => setTab(t.id)} style={{ flex: 1, padding: "10px 8px", border: "none", borderRadius: 8, cursor: "pointer", fontSize: 13, fontFamily: "'DM Sans', sans-serif", fontWeight: tab === t.id ? 600 : 400, background: tab === t.id ? "linear-gradient(135deg, #4a3525, #3d2a1a)" : "transparent", color: tab === t.id ? "#d4b896" : "#7a6a58", boxShadow: tab === t.id ? "0 2px 8px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.05)" : "none" }}>
+                {t.icon} {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div style={{ maxWidth: 800, margin: "0 auto", padding: "16px 16px 80px" }}>
+
+        {/* CALCULATOR TAB */}
+        {tab === "calculator" && (
+          <div className="card-enter">
+            {/* Category filter */}
+            <div style={{ display: "flex", gap: 6, marginBottom: 14, flexWrap: "wrap" }}>
+              {categories.map(c => (
+                <button key={c} onClick={() => setSelectedCategory(c)} style={{ padding: "6px 14px", border: "1px solid", borderColor: selectedCategory === c ? "#8b6914" : "#3d2e1f", borderRadius: 20, background: selectedCategory === c ? "linear-gradient(135deg, #5a4020, #3d2a14)" : "transparent", color: selectedCategory === c ? "#d4b896" : "#8a7560", fontSize: 12, fontFamily: "'DM Sans', sans-serif", cursor: "pointer", fontWeight: selectedCategory === c ? 600 : 400 }}>
+                  {c}
+                </button>
+              ))}
+            </div>
+
+            {/* Method grid */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8, marginBottom: 20 }}>
+              {displayMethods.map(m => (
+                <button key={m.name} className="method-btn" onClick={() => { setMethod(m); setCustomRatio(null); }} style={{ padding: "14px 10px", border: "1px solid", borderColor: method.name === m.name ? "#8b6914" : "#2d2118", borderRadius: 10, background: method.name === m.name ? "linear-gradient(145deg, #3d2a14, #2a1c0e)" : "#211810", cursor: "pointer", textAlign: "center", transition: "all .2s ease", boxShadow: method.name === m.name ? "0 0 20px rgba(139,105,20,.15), inset 0 1px 0 rgba(255,255,255,.03)" : "none" }}>
+                  <div style={{ fontSize: 22, marginBottom: 4 }}>{m.icon}</div>
+                  <div style={{ fontSize: 11, color: method.name === m.name ? "#d4b896" : "#9a8570", fontFamily: "'DM Sans', sans-serif", fontWeight: 500, lineHeight: 1.3 }}>{m.name}</div>
+                  <div style={{ fontSize: 9, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", marginTop: 3 }}>1:{m.ratio}</div>
+                </button>
+              ))}
+            </div>
+
+            {/* Result card */}
+            <div style={{ background: "linear-gradient(145deg, #2a1f14, #1e1610)", border: "1px solid #3d2e1f", borderRadius: 14, padding: 20, marginBottom: 16 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+                <div>
+                  <span style={{ fontSize: 13, color: "#8a7560", fontFamily: "'DM Sans', sans-serif" }}>Brewing</span>
+                  <h2 style={{ fontSize: 20, color: "#d4b896", marginTop: 2 }}>{method.icon} {method.name}</h2>
+                </div>
+                <div style={{ display: "flex", gap: 4 }}>
+                  {["g", "oz"].map(u => (
+                    <button key={u} onClick={() => setUnit(u)} style={{ padding: "5px 12px", border: "1px solid", borderColor: unit === u ? "#8b6914" : "#3d2e1f", borderRadius: 6, background: unit === u ? "#3d2a14" : "transparent", color: unit === u ? "#d4b896" : "#6b5a48", fontSize: 11, fontFamily: "'DM Sans', sans-serif", cursor: "pointer", fontWeight: 600, textTransform: "uppercase" }}>{u}</button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Strength toggle */}
+              <div style={{ display: "flex", gap: 3, background: "#15100c", borderRadius: 8, padding: 3, marginBottom: 16 }}>
+                {[
+                  { id: "light", label: "Light", desc: "+2 ratio" },
+                  { id: "standard", label: "Standard", desc: "default" },
+                  { id: "strong", label: "Strong", desc: "−2 ratio" },
+                ].map(s => (
+                  <button key={s.id} onClick={() => setStrength(s.id)} style={{ flex: 1, padding: "8px 6px", border: "none", borderRadius: 6, cursor: "pointer", textAlign: "center", fontFamily: "'DM Sans', sans-serif", background: strength === s.id ? "linear-gradient(135deg, #4a3525, #3d2a1a)" : "transparent", boxShadow: strength === s.id ? "0 2px 8px rgba(0,0,0,.3)" : "none", transition: "all .2s ease" }}>
+                    <div style={{ fontSize: 12, fontWeight: strength === s.id ? 600 : 400, color: strength === s.id ? "#d4b896" : "#6b5a48" }}>{s.label}</div>
+                    <div style={{ fontSize: 9, color: strength === s.id ? "#8a7560" : "#4a3a28", marginTop: 1 }}>{s.desc}</div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Cups slider */}
+              <div style={{ marginBottom: 18 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+                  <span style={{ fontSize: 12, color: "#8a7560", fontFamily: "'DM Sans', sans-serif" }}>Servings</span>
+                  <span style={{ fontSize: 14, color: "#d4b896", fontFamily: "'DM Sans', sans-serif", fontWeight: 600 }}>{cups}</span>
+                </div>
+                <input type="range" min="1" max="8" value={cups} onChange={e => setCups(+e.target.value)} style={{ width: "100%", accentColor: "#8b6914", height: 4 }} />
+              </div>
+
+              {/* Ratio slider */}
+              <div style={{ marginBottom: 20 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+                  <span style={{ fontSize: 12, color: "#8a7560", fontFamily: "'DM Sans', sans-serif" }}>Ratio (1:{ratio})</span>
+                  <button onClick={() => setCustomRatio(null)} style={{ fontSize: 10, color: "#6b5a48", background: "none", border: "none", cursor: "pointer", fontFamily: "'DM Sans', sans-serif", textDecoration: "underline" }}>Reset</button>
+                </div>
+                <input type="range" min="1" max="20" step="0.5" value={ratio} onChange={e => setCustomRatio(+e.target.value)} style={{ width: "100%", accentColor: "#8b6914", height: 4 }} />
+              </div>
+
+              {/* Big numbers */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: 12, alignItems: "center" }}>
+                <div style={{ textAlign: "center", padding: 16, background: "#15100c", borderRadius: 12, border: "1px solid #2d2118" }}>
+                  <div style={{ fontSize: 28, fontWeight: 700, color: "#c4956a" }}>{coffeeDisplay}</div>
+                  <div style={{ fontSize: 11, color: "#8a7560", fontFamily: "'DM Sans', sans-serif", marginTop: 4 }}>Coffee ({unit})</div>
+                </div>
+                <div style={{ fontSize: 18, color: "#4a3a28" }}>:</div>
+                <div style={{ textAlign: "center", padding: 16, background: "#15100c", borderRadius: 12, border: "1px solid #2d2118" }}>
+                  <div style={{ fontSize: 28, fontWeight: 700, color: "#7aabcf" }}>{waterDisplay}</div>
+                  <div style={{ fontSize: 11, color: "#8a7560", fontFamily: "'DM Sans', sans-serif", marginTop: 4 }}>Water ({unit === "oz" ? "fl oz" : "ml"})</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Method details */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 16 }}>
+              {[
+                { label: "Grind", value: method.grind, color: "#b08050" },
+                { label: "Time", value: method.time, color: "#7aabcf" },
+                { label: "Temp", value: method.temp, color: "#cf7a7a" },
+                { label: "Tip", value: method.notes, color: "#8ab07a" },
+              ].map((d, i) => (
+                <div key={i} style={{ background: "#211810", borderRadius: 10, padding: "12px 14px", border: "1px solid #2d2118" }}>
+                  <div style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 4 }}>{d.label}</div>
+                  <div style={{ fontSize: 13, color: d.color, fontFamily: "'DM Sans', sans-serif", fontWeight: 500 }}>{d.value}</div>
+                </div>
+              ))}
+            </div>
+
+            <button onClick={() => { setForm({ ...getEmptyForm(), method: method.name, grindSize: method.grind, dose: coffeeG.toString(), waterAmount: waterMl.toString() }); setShowForm(true); setTab("journal"); }} style={{ width: "100%", padding: "14px", border: "1px solid #3d2e1f", borderRadius: 10, background: "linear-gradient(135deg, #2a1f14, #1e1610)", color: "#b09070", fontSize: 13, fontFamily: "'DM Sans', sans-serif", cursor: "pointer", fontWeight: 500 }}>
+              📓 Log this brew to journal →
+            </button>
+          </div>
+        )}
+
+        {/* JOURNAL TAB */}
+        {tab === "journal" && (
+          <div className="card-enter">
+            {!showForm ? (
+              <>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                  <h2 style={{ fontSize: 18, color: "#d4b896" }}>Brew Journal</h2>
+                  <button onClick={() => { setForm(getEmptyForm()); setEditingId(null); setShowForm(true); }} style={{ padding: "8px 18px", border: "none", borderRadius: 8, background: "linear-gradient(135deg, #6b4a20, #4a3010)", color: "#e8d0b0", fontSize: 13, fontFamily: "'DM Sans', sans-serif", cursor: "pointer", fontWeight: 600 }}>
+                    + New Entry
+                  </button>
+                </div>
+
+                {/* Search & filter */}
+                <input type="text" placeholder="Search coffees, roasters, notes..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} style={{ width: "100%", padding: "10px 14px", border: "1px solid #2d2118", borderRadius: 8, background: "#15100c", color: "#e8ddd0", fontSize: 13, marginBottom: 10, outline: "none", fontFamily: "'DM Sans', sans-serif" }} />
+
+                <div style={{ display: "flex", gap: 6, marginBottom: 14, flexWrap: "wrap" }}>
+                  <select value={filterMethod} onChange={e => setFilterMethod(e.target.value)} style={{ padding: "6px 10px", border: "1px solid #2d2118", borderRadius: 6, background: "#15100c", color: "#b09070", fontSize: 11, fontFamily: "'DM Sans', sans-serif" }}>
+                    <option value="All">All Methods</option>
+                    {BREW_METHODS.map(m => <option key={m.name} value={m.name}>{m.name}</option>)}
+                  </select>
+                  <select value={filterRegion} onChange={e => setFilterRegion(e.target.value)} style={{ padding: "6px 10px", border: "1px solid #2d2118", borderRadius: 6, background: "#15100c", color: "#b09070", fontSize: 11, fontFamily: "'DM Sans', sans-serif" }}>
+                    <option value="All">All Regions</option>
+                    {REGIONS.map(r => <option key={r} value={r}>{r}</option>)}
+                  </select>
+                  <select value={sortBy} onChange={e => setSortBy(e.target.value)} style={{ padding: "6px 10px", border: "1px solid #2d2118", borderRadius: 6, background: "#15100c", color: "#b09070", fontSize: 11, fontFamily: "'DM Sans', sans-serif" }}>
+                    <option value="date-desc">Newest</option>
+                    <option value="date-asc">Oldest</option>
+                    <option value="rating">Top Rated</option>
+                    <option value="name">A–Z</option>
+                  </select>
+                </div>
+
+                {filteredEntries.length === 0 ? (
+                  <div style={{ textAlign: "center", padding: "50px 20px", color: "#5a4a38" }}>
+                    <div style={{ fontSize: 40, marginBottom: 12 }}>📓</div>
+                    <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 14 }}>No entries yet. Start logging your brews!</p>
+                  </div>
+                ) : (
+                  filteredEntries.map((entry, i) => (
+                    <div key={entry.id} className="card-enter" style={{ animationDelay: `${i * .05}s`, background: "#211810", border: "1px solid #2d2118", borderRadius: 12, padding: 14, marginBottom: 8, cursor: "pointer" }} onClick={() => setExpandedEntry(expandedEntry === entry.id ? null : entry.id)}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                            <span style={{ fontSize: 16 }}>{BREW_METHODS.find(m => m.name === entry.method)?.icon || "☕"}</span>
+                            <h3 style={{ fontSize: 15, color: "#d4b896", fontWeight: 700 }}>{entry.coffeeName || "Unnamed"}</h3>
+                          </div>
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                            {entry.roaster && <span style={{ fontSize: 11, color: "#8a7560", fontFamily: "'DM Sans', sans-serif" }}>{entry.roaster}</span>}
+                            <span style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif" }}>{entry.region}</span>
+                            <span style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif" }}>·</span>
+                            <span style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif" }}>{entry.method}</span>
+                          </div>
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                          <div style={{ fontSize: 13, color: "#c4956a", fontFamily: "'DM Sans', sans-serif" }}>{"★".repeat(entry.rating || 0)}{"☆".repeat(5 - (entry.rating || 0))}</div>
+                          <div style={{ fontSize: 10, color: "#5a4a38", fontFamily: "'DM Sans', sans-serif", marginTop: 2 }}>{entry.date}</div>
+                        </div>
+                      </div>
+
+                      {expandedEntry === entry.id && (
+                        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #2d2118", animation: "fadeIn .3s ease" }}>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 10 }}>
+                            <div><span style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase" }}>Roast</span><br/><span style={{ fontSize: 12, color: "#b09070", fontFamily: "'DM Sans', sans-serif" }}>{entry.roastLevel}</span></div>
+                            <div><span style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase" }}>Grind</span><br/><span style={{ fontSize: 12, color: "#b09070", fontFamily: "'DM Sans', sans-serif" }}>{entry.grindSize}</span></div>
+                            <div><span style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase" }}>Dose</span><br/><span style={{ fontSize: 12, color: "#b09070", fontFamily: "'DM Sans', sans-serif" }}>{entry.dose ? `${entry.dose}g` : "—"}</span></div>
+                            <div><span style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase" }}>Water</span><br/><span style={{ fontSize: 12, color: "#b09070", fontFamily: "'DM Sans', sans-serif" }}>{entry.waterAmount ? `${entry.waterAmount}ml` : "—"}</span></div>
+                            <div><span style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase" }}>Brew Count</span><br/><span style={{ fontSize: 12, color: "#b09070", fontFamily: "'DM Sans', sans-serif" }}>{entry.brewCount || 1}×</span></div>
+                            <div><span style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase" }}>Methods Used</span><br/><span style={{ fontSize: 12, color: "#b09070", fontFamily: "'DM Sans', sans-serif" }}>{(entry.methodsUsed || []).join(", ") || "—"}</span></div>
+                          </div>
+                          {entry.tastingNotes?.length > 0 && (
+                            <div style={{ marginBottom: 10 }}>
+                              <span style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase" }}>Tasting Notes</span>
+                              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
+                                {entry.tastingNotes.map(n => <span key={n} style={{ padding: "3px 10px", borderRadius: 12, background: "#2a1f14", border: "1px solid #3d2e1f", fontSize: 11, color: "#b09070", fontFamily: "'DM Sans', sans-serif" }}>{n}</span>)}
+                              </div>
+                            </div>
+                          )}
+                          {entry.notes && <p style={{ fontSize: 12, color: "#8a7560", fontFamily: "'DM Sans', sans-serif", fontStyle: "italic", marginBottom: 10 }}>"{entry.notes}"</p>}
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <button onClick={e => { e.stopPropagation(); editEntry(entry); }} style={{ padding: "6px 14px", border: "1px solid #3d2e1f", borderRadius: 6, background: "transparent", color: "#b09070", fontSize: 11, fontFamily: "'DM Sans', sans-serif", cursor: "pointer" }}>Edit</button>
+                            <button onClick={e => { e.stopPropagation(); deleteEntry(entry.id); }} style={{ padding: "6px 14px", border: "1px solid #3d1818", borderRadius: 6, background: "transparent", color: "#cf7a7a", fontSize: 11, fontFamily: "'DM Sans', sans-serif", cursor: "pointer" }}>Delete</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </>
+            ) : (
+              /* FORM */
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+                  <h2 style={{ fontSize: 18, color: "#d4b896" }}>{editingId ? "Edit Entry" : "New Entry"}</h2>
+                  <button onClick={() => { setShowForm(false); setEditingId(null); setForm(getEmptyForm()); }} style={{ background: "none", border: "none", color: "#6b5a48", fontSize: 20, cursor: "pointer" }}>✕</button>
+                </div>
+
+                {/* Form fields */}
+                {[
+                  { label: "Coffee Name", key: "coffeeName", type: "text", placeholder: "e.g. Yirgacheffe Natural" },
+                  { label: "Roaster", key: "roaster", type: "text", placeholder: "e.g. Onyx Coffee Lab" },
+                  { label: "Date", key: "date", type: "date" },
+                ].map(f => (
+                  <div key={f.key} style={{ marginBottom: 12 }}>
+                    <label style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", display: "block", marginBottom: 4 }}>{f.label}</label>
+                    <input type={f.type} placeholder={f.placeholder} value={form[f.key]} onChange={e => setForm({ ...form, [f.key]: e.target.value })} style={{ width: "100%", padding: "10px 12px", border: "1px solid #2d2118", borderRadius: 8, background: "#15100c", color: "#e8ddd0", fontSize: 13, outline: "none", fontFamily: "'DM Sans', sans-serif" }} />
+                  </div>
+                ))}
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 12 }}>
+                  {[
+                    { label: "Region", key: "region", options: REGIONS },
+                    { label: "Roast Level", key: "roastLevel", options: ROAST_LEVELS },
+                    { label: "Grind Size", key: "grindSize", options: GRIND_SIZES },
+                    { label: "Brew Method", key: "method", options: BREW_METHODS.map(m => m.name) },
+                  ].map(f => (
+                    <div key={f.key}>
+                      <label style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", display: "block", marginBottom: 4 }}>{f.label}</label>
+                      <select value={form[f.key]} onChange={e => setForm({ ...form, [f.key]: e.target.value })} style={{ width: "100%", padding: "10px 8px", border: "1px solid #2d2118", borderRadius: 8, background: "#15100c", color: "#e8ddd0", fontSize: 12, fontFamily: "'DM Sans', sans-serif" }}>
+                        {f.options.map(o => <option key={o} value={o}>{o}</option>)}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 12 }}>
+                  {[
+                    { label: "Dose (g)", key: "dose", placeholder: "18" },
+                    { label: "Water (ml)", key: "waterAmount", placeholder: "300" },
+                    { label: "Brew Count", key: "brewCount", placeholder: "1", type: "number" },
+                  ].map(f => (
+                    <div key={f.key}>
+                      <label style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", display: "block", marginBottom: 4 }}>{f.label}</label>
+                      <input type={f.type || "text"} placeholder={f.placeholder} value={form[f.key]} onChange={e => setForm({ ...form, [f.key]: e.target.value })} style={{ width: "100%", padding: "10px 8px", border: "1px solid #2d2118", borderRadius: 8, background: "#15100c", color: "#e8ddd0", fontSize: 13, outline: "none", fontFamily: "'DM Sans', sans-serif" }} />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Methods Used */}
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", display: "block", marginBottom: 6 }}>Methods I've Used With This Coffee</label>
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    {BREW_METHODS.map(m => {
+                      const active = (form.methodsUsed || []).includes(m.name);
+                      return (
+                        <button key={m.name} onClick={() => { const list = form.methodsUsed || []; setForm({ ...form, methodsUsed: active ? list.filter(x => x !== m.name) : [...list, m.name] }); }} style={{ padding: "4px 10px", borderRadius: 14, border: "1px solid", borderColor: active ? "#6b4a20" : "#2d2118", background: active ? "#3d2a14" : "transparent", color: active ? "#d4b896" : "#6b5a48", fontSize: 10, fontFamily: "'DM Sans', sans-serif", cursor: "pointer" }}>
+                          {m.icon} {m.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Tasting Notes */}
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", display: "block", marginBottom: 6 }}>Tasting Notes</label>
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    {TASTING_NOTES.map(note => {
+                      const active = (form.tastingNotes || []).includes(note);
+                      return (
+                        <button key={note} onClick={() => { const list = form.tastingNotes || []; setForm({ ...form, tastingNotes: active ? list.filter(x => x !== note) : [...list, note] }); }} style={{ padding: "5px 12px", borderRadius: 14, border: "1px solid", borderColor: active ? "#6b4a20" : "#2d2118", background: active ? "#3d2a14" : "transparent", color: active ? "#d4b896" : "#6b5a48", fontSize: 11, fontFamily: "'DM Sans', sans-serif", cursor: "pointer" }}>
+                          {note}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Rating */}
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", display: "block", marginBottom: 6 }}>Rating</label>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {[1,2,3,4,5].map(n => (
+                      <button key={n} onClick={() => setForm({ ...form, rating: n })} style={{ fontSize: 26, background: "none", border: "none", cursor: "pointer", color: n <= (form.rating || 0) ? "#c4956a" : "#2d2118", transition: "transform .1s", transform: n <= (form.rating || 0) ? "scale(1.1)" : "scale(1)" }}>★</button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Notes */}
+                <div style={{ marginBottom: 16 }}>
+                  <label style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", display: "block", marginBottom: 4 }}>Notes</label>
+                  <textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="How did it taste? What would you change? Bloom time, water temp, anything you want to remember..." rows={4} style={{ width: "100%", padding: "10px 12px", border: "1px solid #2d2118", borderRadius: 8, background: "#15100c", color: "#e8ddd0", fontSize: 13, outline: "none", resize: "vertical", fontFamily: "'DM Sans', sans-serif" }} />
+                </div>
+
+                <button onClick={saveEntry} style={{ width: "100%", padding: "14px", border: "none", borderRadius: 10, background: "linear-gradient(135deg, #6b4a20, #4a3010)", color: "#e8d0b0", fontSize: 14, fontFamily: "'DM Sans', sans-serif", cursor: "pointer", fontWeight: 600, boxShadow: "0 4px 12px rgba(0,0,0,.3)" }}>
+                  {editingId ? "Update Entry" : "Save Entry"}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* STATS TAB */}
+        {tab === "stats" && (
+          <div className="card-enter">
+            <h2 style={{ fontSize: 18, color: "#d4b896", marginBottom: 16 }}>Brew Stats</h2>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 20 }}>
+              {[
+                { label: "Total Brews", value: stats.total, icon: "☕", color: "#c4956a" },
+                { label: "Methods Tried", value: stats.methods, icon: "🔧", color: "#7aabcf" },
+                { label: "Regions Tasted", value: stats.regions, icon: "🌍", color: "#8ab07a" },
+                { label: "Avg Rating", value: stats.avgRating, icon: "★", color: "#cfb87a" },
+              ].map((s, i) => (
+                <div key={i} style={{ background: "#211810", border: "1px solid #2d2118", borderRadius: 12, padding: 16, textAlign: "center" }}>
+                  <div style={{ fontSize: 24, marginBottom: 4 }}>{s.icon}</div>
+                  <div style={{ fontSize: 26, fontWeight: 700, color: s.color }}>{s.value}</div>
+                  <div style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", marginTop: 4 }}>{s.label}</div>
+                </div>
+              ))}
+            </div>
+
+            {entries.length > 0 && (
+              <>
+                <div style={{ background: "#211810", border: "1px solid #2d2118", borderRadius: 12, padding: 16, marginBottom: 12 }}>
+                  <div style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 8 }}>Favorite Method</div>
+                  <div style={{ fontSize: 16, color: "#d4b896", fontFamily: "'DM Sans', sans-serif" }}>{BREW_METHODS.find(m => m.name === stats.topMethod)?.icon} {stats.topMethod}</div>
+                </div>
+
+                {/* Methods breakdown */}
+                <div style={{ background: "#211810", border: "1px solid #2d2118", borderRadius: 12, padding: 16, marginBottom: 12 }}>
+                  <div style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 10 }}>Method Breakdown</div>
+                  {Object.entries(entries.reduce((acc, e) => { acc[e.method] = (acc[e.method] || 0) + 1; return acc; }, {})).sort((a, b) => b[1] - a[1]).map(([m, count]) => (
+                    <div key={m} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+                      <span style={{ fontSize: 12, color: "#8a7560", fontFamily: "'DM Sans', sans-serif", minWidth: 120 }}>{BREW_METHODS.find(b => b.name === m)?.icon} {m}</span>
+                      <div style={{ flex: 1, height: 6, background: "#15100c", borderRadius: 3, overflow: "hidden" }}>
+                        <div style={{ width: `${(count / entries.length) * 100}%`, height: "100%", background: "linear-gradient(90deg, #6b4a20, #c4956a)", borderRadius: 3 }} />
+                      </div>
+                      <span style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", minWidth: 20, textAlign: "right" }}>{count}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Region breakdown */}
+                <div style={{ background: "#211810", border: "1px solid #2d2118", borderRadius: 12, padding: 16 }}>
+                  <div style={{ fontSize: 10, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", textTransform: "uppercase", letterSpacing: "1px", marginBottom: 10 }}>Region Breakdown</div>
+                  {Object.entries(entries.reduce((acc, e) => { acc[e.region] = (acc[e.region] || 0) + 1; return acc; }, {})).sort((a, b) => b[1] - a[1]).map(([r, count]) => (
+                    <div key={r} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+                      <span style={{ fontSize: 12, color: "#8a7560", fontFamily: "'DM Sans', sans-serif", minWidth: 120 }}>{r}</span>
+                      <div style={{ flex: 1, height: 6, background: "#15100c", borderRadius: 3, overflow: "hidden" }}>
+                        <div style={{ width: `${(count / entries.length) * 100}%`, height: "100%", background: "linear-gradient(90deg, #204a3a, #7aabcf)", borderRadius: 3 }} />
+                      </div>
+                      <span style={{ fontSize: 11, color: "#6b5a48", fontFamily: "'DM Sans', sans-serif", minWidth: 20, textAlign: "right" }}>{count}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {entries.length === 0 && (
+              <div style={{ textAlign: "center", padding: "40px 20px", color: "#5a4a38" }}>
+                <div style={{ fontSize: 40, marginBottom: 12 }}>📊</div>
+                <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 14 }}>Start logging brews to see your stats!</p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+
+<script>
+// Register service worker for offline support
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
